@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<title>香港天文台 - 實時天氣</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    width: 640px;
+    height: 615px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans TC", "PingFang HK", "Microsoft JhengHei", sans-serif;
+    color: #ffffff;
+    background-color: #1a1a1a;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* 滿版動態背景 */
+  .bg-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 640px;
+    height: 615px;
+    background-size: cover;
+    background-position: center;
+    transition: background-image 0.8s ease-in-out;
+  }
+
+  /* 1. 雨天背景 (Rainy) */
+  .bg-rainy {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.5)),
+                      url('https://images.unsplash.com/photo-1519692933481-e162a57d6721?q=80&w=640&auto=format&fit=crop');
+  }
+
+  /* 2. 晴天背景 (Sunny) */
+  .bg-sunny {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.4)),
+                      url('https://images.unsplash.com/photo-1506970846876-ac3117dd7b22?q=80&w=640&auto=format&fit=crop');
+  }
+
+  /* 3. 陰天/多雲背景 (Cloudy) */
+  .bg-cloudy {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.45)),
+                      url('https://images.unsplash.com/photo-1534088568595-a066f410bcda?q=80&w=640&auto=format&fit=crop');
+  }
+
+  /* 天氣數據卡片 (透明背景) */
+  .widget-card {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 640px;
+    height: 615px;
+    padding: 35px 40px;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  }
+
+  .header-row {
+    width: 100%;
+    border-bottom: 2px solid #f0c243;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+  }
+
+  .header-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .title-text {
+    font-size: 40px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .time-text {
+    font-size: 28px;
+    font-weight: bold;
+    color: #ffffff;
+    text-align: right;
+  }
+
+  .location-text {
+    font-size: 30px;
+    color: #f0f0f0;
+    margin-bottom: 20px;
+  }
+
+  .content-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .left-col {
+    width: 55%;
+    vertical-align: top;
+  }
+
+  .right-col {
+    width: 45%;
+    vertical-align: top;
+    text-align: right;
+    padding-top: 10px;
+  }
+
+  .temp-range {
+    font-size: 36px;
+    font-weight: bold;
+    color: #ffffff;
+    margin-bottom: 25px;
+  }
+
+  .main-temp {
+    font-size: 90px;
+    font-weight: bold;
+    line-height: 1;
+    margin-bottom: 20px;
+    color: #ffffff;
+    letter-spacing: -2px;
+  }
+
+  .main-humidity {
+    font-size: 90px;
+    font-weight: bold;
+    line-height: 1;
+    color: #ffffff;
+    letter-spacing: -2px;
+  }
+
+  .weather-icon-img {
+    width: 180px;
+    height: 180px;
+    filter: drop-shadow(0 6px 12px rgba(0,0,0,0.6));
+  }
+</style>
+</head>
+<body>
+
+  <!-- 動態背景層 -->
+  <div class="bg-container bg-cloudy" id="bgLayer"></div>
+
+  <!-- 天氣資訊卡片 -->
+  <div class="widget-card">
+    <div class="header-row">
+      <table class="header-table">
+        <tr>
+          <td class="title-text">天氣報告</td>
+          <td class="time-text" id="updateTime">更新中...</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="location-text">天文台</div>
+
+    <table class="content-table">
+      <tr>
+        <td class="left-col">
+          <div class="temp-range">
+            ↓<span id="minTemp">--</span>°C ↑<span id="maxTemp">--</span>°C
+          </div>
+          <div class="main-temp"><span id="currTemp">--.-</span>°C</div>
+          <div class="main-humidity"><span id="currHumidity">--</span>%</div>
+        </td>
+        <td class="right-col">
+          <img id="weatherIcon" class="weather-icon-img" src="" alt="天氣圖示" style="display:none;" />
+        </td>
+      </tr>
+    </table>
+  </div>
+
+<script>
+  async function fetchWeatherData() {
+    // 使用純 URL 時間戳破除快取，避免觸發 CORS Preflight 阻擋
+    const targetUrl = 'https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=tc&t=' + Date.now();
+
+    try {
+      const response = await fetch(targetUrl);
+      if (!response.ok) throw new Error('網絡請求失敗');
+      
+      const data = await response.json();
+
+      // 1. 更新時間
+      if (data.updateTime) {
+        const timeStr = data.updateTime.substring(11, 16);
+        document.getElementById('updateTime').innerText = `${timeStr} 更新`;
+      }
+
+      // 2. 當前氣溫與最高/最低溫
+      if (data.temperature && data.temperature.data) {
+        // 取得天文台氣溫
+        const hkoTemp = data.temperature.data.find(item => item.place === '香港天文台') || data.temperature.data[0];
+        if (hkoTemp) {
+          document.getElementById('currTemp').innerText = hkoTemp.value.toFixed(1);
+        }
+
+        // 解析最高最低溫
+        if (data.temperature.mintemp !== undefined && data.temperature.maxtemp !== undefined) {
+          document.getElementById('minTemp').innerText = Math.round(data.temperature.mintemp);
+          document.getElementById('maxTemp').innerText = Math.round(data.temperature.maxtemp);
+        } else {
+          const temps = data.temperature.data.map(t => t.value).filter(v => typeof v === 'number');
+          if (temps.length > 0) {
+            document.getElementById('minTemp').innerText = Math.round(Math.min(...temps));
+            document.getElementById('maxTemp').innerText = Math.round(Math.max(...temps));
+          }
+        }
+      }
+
+      // 3. 相對濕度
+      if (data.humidity && data.humidity.data && data.humidity.data.length > 0) {
+        document.getElementById('currHumidity').innerText = data.humidity.data[0].value;
+      }
+
+      // 4. 天氣圖示與實時背景
+      if (data.icon && data.icon.length > 0) {
+        const iconCode = data.icon[0];
+        const iconImg = document.getElementById('weatherIcon');
+        iconImg.src = `https://www.hko.gov.hk/images/HKOWxIconOutline/pic${iconCode}.png`;
+        iconImg.style.display = 'inline-block';
+
+        updateBackground(iconCode);
+      }
+
+    } catch (error) {
+      console.error('更新失敗:', error);
+    }
+  }
+
+  function updateBackground(iconCode) {
+    const bgLayer = document.getElementById('bgLayer');
+    bgLayer.className = 'bg-container';
+
+    // 雨天 / 雷暴
+    if ([62, 63, 64, 65, 80, 81, 82, 83, 84, 85].includes(iconCode)) {
+      bgLayer.classList.add('bg-rainy');
+    } 
+    // 晴天
+    else if ([50, 51].includes(iconCode)) {
+      bgLayer.classList.add('bg-sunny');
+    } 
+    // 陰天 / 多雲
+    else {
+      bgLayer.classList.add('bg-cloudy');
+    }
+  }
+
+  // 初始化執行並設定每 30 秒更新
+  fetchWeatherData();
+  setInterval(fetchWeatherData, 30 * 1000);
+</script>
+
+</body>
+</html>
